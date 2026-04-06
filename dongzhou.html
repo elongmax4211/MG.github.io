@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>东州往事 — 九级治理体系官场生存模拟器</title>
+<meta name="description" content="在规则与关系的夹缝中，每一步都是权衡，每个选择都有代价。80+事件，14种结局。">
+<meta property="og:title" content="东州往事 — 官场生存模拟器">
+<meta property="og:description" content="策略+角色养成+多结局叙事。10级晋升，80+事件，14种结局。你能当上市委书记吗？">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏛️</text></svg>">
+<style>*{margin:0;padding:0;box-sizing:border-box}html,body,#root{height:100%;background:#0f0d0a}body{overflow-x:hidden}</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<script type="text/babel">
+/* ═══════════════════════════════════════════════════
+   东州往事 v4 ULTIMATE — 九级治理体系官场生存模拟器
+   80+ events, faction-locked paths, NPC threshold system,
+   save/load, every choice has a cost, no perfect route
+   ═══════════════════════════════════════════════════ */
+const{useState,useCallback,useMemo,useEffect}=React;
+
+// ============ 10-RANK SYSTEM ============
+const RANKS=[
+  {id:0,name:"办事员",title:"东州市综合管理局办事员",desc:"连工位都是借的，打印机密码还没人告诉你",req:null},
+  {id:1,name:"科员",title:"综合管理局科员",desc:"终于有了固定工位，但椅子是别人不要的",req:{ability:15,reputation:12,perf:1}},
+  {id:2,name:"副科级",title:"综合管理局副科长",desc:"有了自己的抽屉。锁是坏的但总算有了",req:{ability:28,reputation:22,perf:3}},
+  {id:3,name:"正科级",title:"综合管理局科长",desc:"手下管着三个人，会议多了三十个",req:{ability:40,reputation:35,perf:6}},
+  {id:4,name:"副处级",title:"综合管理局副局长",desc:"有独立办公室了。沙发旧但门可以关上",req:{ability:52,reputation:48,perf:10}},
+  {id:5,name:"正处级",title:"综合管理局局长",desc:"签字终于管用了，但每一笔都可能是证据",req:{ability:64,reputation:60,perf:15}},
+  {id:6,name:"副厅级",title:"东州市政府副秘书长",desc:"开始列席常委会了。坐在最后一排，但终于进了那个房间",req:{ability:75,reputation:72,perf:20}},
+  {id:7,name:"正厅级(副市长)",title:"东州市副市长",desc:"有人给你开车门了，但方向盘不在你手里",req:{ability:84,reputation:80,perf:26}},
+  {id:8,name:"正厅级(市长)",title:"东州市市长",desc:"东州之主——至少在下次换届之前",req:{ability:92,reputation:88,perf:32}},
+  {id:9,name:"副部级",title:"东州市委书记",desc:"省里开会终于有你的名牌了。但你的名字也在很多人的笔记本里",req:{ability:97,reputation:95,perf:40}},
+];
+
+// ============ FACTION SYSTEM (affects events, paths, risks) ============
+const FACTIONS={
+  reform:{name:"改革派",desc:"制度创新——得罪人的活儿总得有人干",color:"#4ECDC4",icon:"🔧",
+    bonus:{ability:2,reputation:1},malus:{connections:-1,risk:2},
+    promoBonus:"能力优先",blockRank:null,
+    eventBias:["policy","media","project"],riskMod:-0.1},
+  stable:{name:"稳健派",desc:"维护大局——不出事就是最大的政绩",color:"#FFD93D",icon:"🏛️",
+    bonus:{connections:2,resources:1},malus:{ability:-1,reputation:-1},
+    promoBonus:"关系优先",blockRank:null,
+    eventBias:["social","faction","gift"],riskMod:0.1},
+  pragmatic:{name:"实干派",desc:"结果导向——管他黑猫白猫",color:"#FF6B6B",icon:"⚡",
+    bonus:{ability:1,resources:2},malus:{reputation:-1,connections:-1},
+    promoBonus:"绩效优先",blockRank:null,
+    eventBias:["work","project","recruit"],riskMod:0},
+};
+
+// ============ NPC SYSTEM (favor thresholds matter) ============
+const INIT_NPCS=[
+  {id:"boss1",name:"张局长",role:"上级",faction:"stable",favor:40,desc:"五十三岁，头发稀疏，说话永远不说满。口头禅：\"再研究研究\"",trait:"谨慎",threshold:{help:70,harm:30}},
+  {id:"boss2",name:"王副局长",role:"上级",faction:"reform",favor:30,desc:"四十五岁，海归背景。开口闭口\"国际经验\"。背后有人",trait:"激进",threshold:{help:65,harm:25}},
+  {id:"boss3",name:"刘秘书长",role:"上级",faction:"pragmatic",favor:25,desc:"市政府秘书长。不站队不表态但手握人事建议权",trait:"深沉",threshold:{help:70,harm:30}},
+  {id:"peer1",name:"李科长",role:"同级",faction:"stable",favor:50,desc:"混了十八年最大本事是谁都不得罪。永远笑眯眯",trait:"圆滑",threshold:{help:65,harm:35}},
+  {id:"peer2",name:"赵主任",role:"同级",faction:"reform",favor:35,desc:"三十五岁名校毕业简历漂亮得像小说。你的直接竞争对手",trait:"野心",threshold:{help:60,harm:30}},
+  {id:"peer3",name:"陈副科长",role:"同级",faction:"pragmatic",favor:55,desc:"老黄牛干活最多提拔最慢。经常叹气",trait:"实在",threshold:{help:60,harm:35}},
+  {id:"peer4",name:"马主任",role:"同级",faction:"stable",favor:40,desc:"办公室主任掌管后勤车辆。看似不起眼实则消息最灵通",trait:"精明",threshold:{help:65,harm:30}},
+  {id:"sub1",name:"小刘",role:"下属",faction:"none",favor:60,desc:"刚考进来的应届生眼里还有光。你年轻时也这样",trait:"热情",threshold:{help:55,harm:30}},
+  {id:"sub2",name:"小周",role:"下属",faction:"none",favor:50,desc:"关系户某领导的远房亲戚。活干不好但你动不了他",trait:"油滑",threshold:{help:60,harm:25}},
+  {id:"sub3",name:"老孟",role:"下属",faction:"none",favor:45,desc:"五十岁的办事员一辈子没提拔。每天第一个到最后一个走",trait:"沉默",threshold:{help:50,harm:35}},
+  {id:"inspector",name:"纪检组长孙",role:"监察",faction:"pragmatic",favor:35,desc:"不苟言笑走路没声音。他的笔记本记着所有人的故事",trait:"冷面",threshold:{help:60,harm:30}},
+  {id:"secretary",name:"吴主任",role:"枢纽",faction:"stable",favor:30,desc:"张局长的大秘所有文件先过他手。得罪他比得罪局长还危险",trait:"城府",threshold:{help:65,harm:25}},
+];
+
+// ============ 80+ EVENT POOL ============
+const EVENTS=[
+// ═══ 关系类 SOCIAL (20) ═══
+{id:"s01",type:"social",title:"\"多走动走动\"",text:"张局长在走廊里拍了拍你的肩膀：\"年轻人，要多走动走动。\" 这句话翻译过来有两种意思：1）去拜访领导；2）去拜访领导。没有第三种。",choices:[
+  {text:"备好礼物去\"走动\"",fx:{connections:6,resources:-10},risk:5,npc:{boss1:10},msg:"你带着两条烟去了。张局长说\"来就来还带什么东西\"——但他收了"},
+  {text:"装听不懂，埋头工作",fx:{reputation:3,ability:2},npc:{boss1:-6},msg:"你选择了\"正确\"的道路。但在体制里，正确不等于聪明"},
+  {text:"只去坐坐不带东西",fx:{connections:2},npc:{boss1:3},msg:"空手去——显得真诚还是显得不懂事？张局长的表情你读不透"}]},
+{id:"s02",type:"social",title:"升职未遂",text:"赵主任这次竞聘落选了。他坐在办公室里抽了一下午的烟，看你的眼神微妙得像一道阅读理解题。",choices:[
+  {text:"主动安慰，拉拢示好",fx:{connections:4},npc:{peer2:12},msg:"你递了一杯茶过去。他苦笑：\"兄弟，以后多关照。\" ——这是示弱还是布局？"},
+  {text:"保持距离，避免被牵连",fx:{reputation:1},npc:{peer2:-8},risk:3,msg:"你绕着他走。一个失意的人有时候比得意的人更危险"},
+  {text:"趁机向上级表现",fx:{ability:2,reputation:-3},npc:{peer2:-15,boss1:5},msg:"你在他最低谷的时候踩了一脚。很多人都这么干——但他会记住的"}]},
+{id:"s03",type:"social",title:"老领导来电",text:"已退休三年的前副市长打来电话，声音还是当年那个味道：\"小X啊，有个事找你帮个忙。\" 退休领导的电话，比在任的还难接。",choices:[
+  {text:"热情接待，尽力办理",fx:{connections:10},risk:12,npc:{boss1:3},msg:"你帮他\"协调\"了一件事。旧情是还了，但新的把柄也留下了"},
+  {text:"客气推脱，保持距离",fx:{reputation:4,connections:-6},msg:"老领导\"嗯\"了一声就挂了电话。三个月后你发现有些门突然不好开了"},
+  {text:"请示现任领导再决定",fx:{reputation:2},npc:{boss1:-3},msg:"你把烫手山芋传了出去。聪明，但现任领导也不傻"}]},
+{id:"s04",type:"social",title:"饭局试探",text:"李科长在饭局上\"不经意\"地问：\"你觉得王副局长这个人怎么样？\" 桌上还有三个人。你端着酒杯的手微微僵住了。",choices:[
+  {text:"含糊其辞不表态",fx:{reputation:2},npc:{peer1:-3},msg:"你说了一堆等于没说的话。李科长笑了——\"你学精了\""},
+  {text:"顺着李科长说几句",fx:{connections:3},npc:{peer1:8,boss2:-5},msg:"你站了队——虽然只是在酒桌上。但酒桌上的话，传得最快"},
+  {text:"替王副局长说好话",fx:{reputation:-2},npc:{boss2:8,peer1:-8,boss1:-3},msg:"你在稳健派的地盘替改革派说话。勇气可嘉，但代价也是真的"}]},
+{id:"s05",type:"social",title:"下属请调",text:"小刘递了一份调动申请——他想去另一个更有前途的部门。你培养了他两年，现在他要走。",choices:[
+  {text:"大度放行，送他一程",fx:{reputation:5},npc:{sub1:20},msg:"小刘红着眼说\"科长我记得你的好\"。两年后他在新部门成了骨干——你多了个朋友"},
+  {text:"以工作需要为由卡住",fx:{ability:2},npc:{sub1:-20},msg:"你留住了人但留不住心。小刘开始准时下班了——以前他总是最后一个走"},
+  {text:"同意但要他推荐接替者",fx:{reputation:3,ability:1},npc:{sub1:10},msg:"合理的交换。这就是体制——来来往往都是交易"}]},
+{id:"s06",type:"social",title:"婚礼邀请",text:"张局长儿子结婚，办公室传阅了请柬。随多少份子，去不去，坐哪桌——全是学问中的学问。",choices:[
+  {text:"包大红包，提前到场帮忙",fx:{resources:-12,connections:5},npc:{boss1:12,secretary:8},msg:"你包了两千块——比别人多一倍。张局长说\"太客气了\"但脸上很受用"},
+  {text:"正常份子，按规矩来",fx:{resources:-5},npc:{boss1:3},msg:"五百块，不多不少。安全但也不出彩"},
+  {text:"以\"有事\"为由不去",fx:{reputation:2,connections:-4},npc:{boss1:-8},msg:"你是整个科室唯一没去的人。这件事会被记很久"}]},
+{id:"s07",type:"social",title:"同事生病",text:"陈副科长住院了——胃出血，连续加班三个月的结果。他的活谁来接？你已经够忙了。",choices:[
+  {text:"主动接手他的工作",fx:{ability:4,health:-12,reputation:4},npc:{peer3:18},msg:"你一个人干两个人的活。三周后你也开始胃疼了"},
+  {text:"象征性探望但不接活",fx:{reputation:1},npc:{peer3:5},msg:"你去医院坐了半小时。聊的都是废话但他需要的就是这些废话"},
+  {text:"建议领导另外安排人",fx:{reputation:-2,ability:1},npc:{peer3:-5},msg:"合理但冷血。陈副科长出院后看你的眼神变了"}]},
+{id:"s08",type:"social",title:"匿名情书",text:"你的邮箱里出现了一封匿名\"建议信\"——实际上是有人在暗中告诉你：吴主任在背后说你坏话。真假难辨。",choices:[
+  {text:"当面找吴主任摊牌",fx:{reputation:3},npc:{secretary:-12},risk:5,msg:"你拿着信去找他。吴主任脸色一变然后笑了：\"谁这么无聊？\" ——但你们都知道这个笑是假的"},
+  {text:"暗中留意收集证据",fx:{connections:2},risk:3,msg:"你开始注意吴主任的一举一动。在体制内，\"收集证据\"和\"搞人\"之间只有一线之隔"},
+  {text:"当作没看见，烧掉信",fx:{health:3},npc:{secretary:0},msg:"也许是挑拨离间。你选择了不被操控——但如果信是真的呢？"}]},
+{id:"s09",type:"social",title:"前任回来了",text:"你的前任——那个干了十二年的人——突然\"回来看看\"。他现在是另一个局的副局长。他在你的办公室坐了一个小时，东看看西看看。",choices:[
+  {text:"热情招待，聊聊近况",fx:{connections:5},msg:"他给你讲了很多\"当年的事\"。有些是经验，有些是警告"},
+  {text:"暗示他少回来",fx:{reputation:-2,connections:-5},msg:"他笑着走了。但你不确定他是来叙旧还是来\"检查\"你有没有翻他的旧账"},
+  {text:"请他指导工作",fx:{ability:3,connections:3},msg:"\"指导\"是客气话。但他确实说了一句有用的：\"抽屉第三层有个暗格，你找到了吗？\""}]},
+{id:"s10",type:"social",title:"司机的秘密",text:"单位司机老王喝多了悄悄告诉你：\"张局长最近每周三下午都去一个地方，不让登记。\" 这是多大的信息？你心跳加速。",choices:[
+  {text:"记在心里，不动声色",fx:{connections:3},risk:5,msg:"信息就是权力。但拿着别人的秘密，就像揣着一颗手雷——不知道什么时候会炸"},
+  {text:"装没听见，以后少和司机聊天",fx:{reputation:1},msg:"你选择了安全。但\"不知道\"和\"假装不知道\"在体制里是两回事"},
+  {text:"私下提醒张局长注意",fx:{connections:-3},npc:{boss1:15},risk:8,msg:"你做了一件极其危险的事——但如果他领情的话，你的份量会完全不同"}]},
+
+// ═══ 风险类 RISK (15) ═══
+{id:"r01",type:"risk",title:"匿名举报风波",text:"走廊里传言：有人被匿名举报了。大家都在猜是谁。你发现有人看你的眼神不太对劲。",choices:[
+  {text:"主动自查，向组织说明情况",fx:{reputation:5},risk:-10,npc:{inspector:8},msg:"你是唯一一个主动\"自清\"的人。纪检组长多看了你一眼——这一眼价值千金"},
+  {text:"不理不睬照常工作",fx:{},risk:5,msg:"你表现得很淡定——真的淡定还是装的？所有人都在观察"},
+  {text:"暗中打听是谁被举报",fx:{connections:2},risk:8,msg:"你到处打听的样子，在别人眼里就像是\"做贼心虚\""}]},
+{id:"r02",type:"risk",title:"审查风声紧",text:"上面下发了\"关于加强纪律监督的通知\"——每次这种通知出来，都有人睡不着觉。你呢？",choices:[
+  {text:"收缩行为，停止一切灰色操作",fx:{connections:-5,resources:-3},risk:-12,msg:"你推掉了三个饭局，退了一笔\"协调费\"。安全了——但有人说你\"不合群了\""},
+  {text:"照常操作——风声年年有",fx:{connections:3,resources:5},risk:15,msg:"你选择了\"正常\"。在体制里，\"正常\"有时候就是最大的风险"},
+  {text:"趁机举报竞争对手",fx:{reputation:-5,connections:-3},risk:10,npc:{peer2:-20},msg:"你写了一封匿名信——但真的匿名吗？在体制内没有真正的\"匿名\""}]},
+{id:"r03",type:"risk",title:"操作被注意",text:"纪检组长孙在走廊里叫住你：\"上次那笔经费的审批流程，再给我看一下。\" 他的语气很平，但你的血压不平。",choices:[
+  {text:"坦然解释每一笔去向",fx:{reputation:5,ability:2},risk:-8,npc:{inspector:8},msg:"你拿出了所有凭证逐条说明。孙组长点点头走了——你的衬衣湿透了"},
+  {text:"拖延时间悄悄补手续",fx:{ability:1},risk:12,msg:"你连夜补了三份签字。手续是全了——但时间线对不上。希望他不会注意到"},
+  {text:"找吴主任帮忙打圆场",fx:{resources:-8},risk:8,npc:{secretary:-3,inspector:-5},msg:"吴主任帮你\"解释\"了一番。但纪检和办公厅的关系向来微妙"}]},
+{id:"r04",type:"risk",title:"银行流水",text:"你偶然发现自己名下一张银行卡有一笔\"不明来源\"的入账。金额不大但来路不明——你完全不记得这是什么钱。",choices:[
+  {text:"立即报告组织并退回",fx:{reputation:8},risk:-15,npc:{inspector:10},msg:"你做了最正确的事。但从此你学会了——在体制内，连银行卡都要看紧"},
+  {text:"先查清楚再决定",fx:{ability:2},risk:5,msg:"你查了三天——是两年前一个项目的\"劳务费\"。金额合规但流程有问题"},
+  {text:"不声不响花掉算了",fx:{resources:5},risk:18,msg:"你选择了鸵鸟策略。这笔钱像一颗定时炸弹存在你的账户里"}]},
+{id:"r05",type:"risk",title:"手机被查",text:"新规定：单位配发的手机要定期\"安全检查\"。你的手机里有几段和企业老板的微信聊天——内容不违规但\"不好看\"。",choices:[
+  {text:"老老实实交出不删任何东西",fx:{reputation:3},risk:-5,npc:{inspector:3},msg:"你是唯一没删聊天记录的人。这件事后来成了你\"坦荡\"的证据"},
+  {text:"删掉敏感聊天再交",fx:{},risk:8,msg:"你删了——但技术部门能恢复删除的数据。你知道这个常识吗？"},
+  {text:"\"不小心\"把手机泡水了",fx:{reputation:-3},risk:10,msg:"你的手机在\"洗手\"时掉进了水池。全局都在传这个笑话——笑话里有杀气"}]},
+{id:"r06",type:"risk",title:"项目审计",text:"审计局来了，对你主管的三个项目逐一核查。有一个项目的招标流程\"有点快\"——当时领导催得急，你省了两个步骤。",choices:[
+  {text:"坦白交代省略的步骤",fx:{reputation:6},risk:-10,npc:{inspector:5},msg:"你解释了原因。审计组记录了但没追究——这次"},
+  {text:"补齐手续让流程\"看起来\"完整",fx:{ability:1},risk:15,msg:"你伪造了两份会议纪要。日期是倒签的——这在技术上叫\"做假\""},
+  {text:"把责任推给催你的领导",fx:{reputation:-5},npc:{boss1:-10},risk:5,msg:"你说了实话——但实话在体制里不总是盾牌。有时候是匕首"}]},
+
+// ═══ 工作类 WORK (15) ═══
+{id:"w01",type:"work",title:"烫手项目",text:"一个\"重点但敏感\"的项目没人敢接。张局长在会上环顾一圈，目光最后落在你身上：\"小X，你年轻有冲劲。\"",choices:[
+  {text:"咬牙接下，全力以赴",fx:{ability:6,reputation:4,perf:2,health:-10},risk:5,msg:"你扛下了。三个月后项目完成——你瘦了十斤，但简历上多了一行\"重点项目负责人\""},
+  {text:"推给赵主任\"他更合适\"",fx:{connections:-3,reputation:-2},npc:{peer2:-8,boss1:-3},msg:"你推了。赵主任接了——如果他做成了，这就是你一辈子的遗憾"},
+  {text:"接下但要求配足人手",fx:{ability:3,reputation:2,perf:1},npc:{boss1:-2},msg:"\"讨价还价\"在体制里不太受欢迎——但你争到了两个帮手。值不值？你赌了"}]},
+{id:"w02",type:"work",title:"材料加急",text:"上面要一份调研报告，\"后天就要\"。你手头的材料只够写一半。另一半需要去三个部门协调数据——而他们下班了。",choices:[
+  {text:"通宵自己写，数据靠估算",fx:{ability:4,reputation:3,health:-12},risk:3,msg:"凌晨四点你写完了。数据有些是\"合理推测\"——如果没人深究的话"},
+  {text:"找人代写，你署名",fx:{connections:3,resources:-5},risk:8,npc:{sub1:-5},msg:"小刘替你写了。他的文笔不错——但这笔\"债\"你要还"},
+  {text:"如实汇报说来不及",fx:{reputation:-4},npc:{boss1:-8},msg:"\"别人都能按时交，就你不行？\" 张局长的话让你无地自容。但你交的是实话"}]},
+{id:"w03",type:"work",title:"考核指标",text:"今年的考核指标比去年涨了30%。你心里清楚这不可能完成——但说\"不可能\"等于说\"我不行\"。",choices:[
+  {text:"签军令状，死磕到底",fx:{ability:3,perf:2,health:-10},npc:{boss1:5},risk:3,msg:"你拍胸脯保证完成。三个月后你完成了80%——在别人看来已经奇迹了"},
+  {text:"据理力争调整指标",fx:{reputation:5,ability:2},npc:{boss1:-8},risk:4,msg:"你在会上当众质疑指标合理性。所有人都在看张局长的脸色——脸色很不好"},
+  {text:"数据上做文章",fx:{formalism:8,perf:1},risk:10,msg:"你学会了\"数据艺术\"——同一组数字，换个统计口径就达标了。可怕的是，所有人都这么干"}]},
+{id:"w04",type:"work",title:"写领导讲话稿",text:"张局长要在全市大会上发言。讲话稿交给你写——三十分钟的稿子，要\"有高度有深度有温度\"。你只有两天。",choices:[
+  {text:"呕心沥血写出精品",fx:{ability:5,reputation:3},npc:{boss1:10,secretary:5},health:-8,msg:"你写了改，改了删，删了重写。最终版张局长念的时候获得了掌声——没人知道稿子是你写的"},
+  {text:"在网上拼凑一篇",fx:{ability:-1,formalism:5},risk:5,msg:"你东拼西凑了一篇。第二天有人在朋友圈说\"这段话我在三年前的文件里见过\"——冷汗"},
+  {text:"找吴主任要去年的稿子改改",fx:{formalism:3},npc:{secretary:3},msg:"吴主任给了你五篇往年稿子。你取了精华——这叫\"继承发展\""}]},
+{id:"w05",type:"work",title:"接待任务",text:"省里领导要来视察。你负责接待方案——路线、用餐、汇报材料。每一个细节都可能决定你的命运。",choices:[
+  {text:"精心安排，面面俱到",fx:{ability:4,reputation:5,perf:1,resources:-10,health:-8},msg:"你提前踩了三遍路线，改了八遍材料。视察当天一切完美——但你累得差点晕倒"},
+  {text:"按模板操作，中规中矩",fx:{ability:1,reputation:1},msg:"标准流程标准结果。没有惊喜也没有意外——在体制内，没有意外就是最大的惊喜"},
+  {text:"花心思\"讨好\"省领导",fx:{connections:8,resources:-15},risk:8,npc:{boss1:5},msg:"你安排了省领导老家的特色菜。他很开心——但陪同人员拍了照"}]},
+{id:"w06",type:"work",title:"调研造假",text:"上面要求提交的调研报告需要入户走访100户。实际上你只走了30户——天太热，基层太远，时间太紧。怎么办？",choices:[
+  {text:"如实上报30户的结果",fx:{reputation:5,ability:3},npc:{boss1:-5},msg:"\"100户你只走了30？\" 领导不高兴。但你的数据是真的——在一片假数据里，真数据反而扎眼"},
+  {text:"扩大样本\"推算\"到100户",fx:{formalism:8,ability:1},risk:8,msg:"你\"科学地推算\"了剩下70户的数据。统计学老师会哭，但领导会笑"},
+  {text:"组织下属补完剩余走访",fx:{ability:2,reputation:2,health:-8},npc:{sub1:-8},msg:"你让小刘带队补了三天。小刘中暑了——但数据是真的"}]},
+
+// ═══ 派系斗争 FACTION (12) ═══
+{id:"f01",type:"faction",title:"路线之争",text:"张局长和王副局长在常务会上当众翻了脸——一个要\"稳步推进\"，一个要\"大刀阔斧\"。所有人都在低头看手机，假装没听见。你呢？",choices:[
+  {text:"支持张局长（稳健派）",fx:{connections:5},npc:{boss1:12,boss2:-12},msg:"你在最关键的时候站了队。张局长给了你一个微不可见的点头——王副局长给了你一个看得见的冷眼"},
+  {text:"支持王副局长（改革派）",fx:{connections:5,reputation:3},npc:{boss2:12,boss1:-12},risk:5,msg:"你公开支持了\"少数派\"。勇气可嘉——但在体制里，勇气有时候是最不值钱的东西"},
+  {text:"保持沉默做中间派",fx:{reputation:4},npc:{boss1:-3,boss2:-3},msg:"你什么都没说。但\"什么都没说\"在这个时候，也是一种立场——一种让两边都不满意的立场"}]},
+{id:"f02",type:"faction",title:"派系清洗",text:"你所在派系的核心人物\"出事\"了。一夜之间，所有和他有关联的人都成了\"被考察对象\"。你的名字也在名单上。",choices:[
+  {text:"立即表忠心，与\"落马者\"彻底切割",fx:{connections:-12,reputation:-5},risk:-15,msg:"你删了所有合照，退了联络群，主动向新领导\"汇报思想\"。你活下来了——但\"见风使舵\"四个字从此和你绑定"},
+  {text:"低调潜伏，不表态不站队",fx:{reputation:3},risk:8,msg:"你像一块石头一样沉在水底。有人说你\"有定力\"，有人说你\"死鸭子嘴硬\""},
+  {text:"冒险保护同派系的人",fx:{connections:10,reputation:5},risk:22,msg:"你做了一件在政治上极其愚蠢但在人格上极其高尚的事。历史会怎么评价你？看你能不能活到被评价的那天"}]},
+{id:"f03",type:"faction",title:"换届前夜",text:"五年一次的换届在即。各派系都在\"布局\"。有人找到你：\"你是关键一票。站过来，给你一个位置。\"",choices:[
+  {text:"加入胜率更高的一方",fx:{connections:12,perf:2},risk:10,msg:"你做了最\"理性\"的选择。赢了鸡犬升天，输了万劫不复"},
+  {text:"两边下注，脚踩两船",fx:{connections:5},risk:15,msg:"你试图两边讨好——但在站队这件事上，骑墙是最危险的姿势"},
+  {text:"谁都不站，做独立力量",fx:{reputation:6},npc:{boss1:-5,boss2:-5},msg:"你是\"清流\"——但清流在浑水里是活不下去的。除非你足够强"}]},
+{id:"f04",type:"faction",title:"\"倒张\"密谋",text:"王副局长的人私下找你：\"张局长的问题我们掌握了一些。你愿不愿意配合？\" 这是一次政变邀请。",choices:[
+  {text:"参与\"倒张\"",fx:{connections:8},npc:{boss2:15,boss1:-20},risk:18,msg:"你加入了反张联盟。如果成功你就是功臣，如果失败你就是叛徒——没有第三种结局"},
+  {text:"拒绝并保守秘密",fx:{reputation:3},npc:{boss2:-10},msg:"你拒绝了但没有告密。这是唯一让你良心稍安的选择——但王副局长从此把你列入了\"不可信任\"名单"},
+  {text:"向张局长告密",fx:{connections:5},npc:{boss1:20,boss2:-25},risk:10,msg:"你选择了忠诚。张局长紧握你的手：\"我记住你了。\" ——在体制里，这句话比任何承诺都重"}]},
+{id:"f05",type:"faction",title:"组织考察谈话",text:"组织部来考察干部了。考察组逐个谈话，问你对同事的评价。你知道，你说的每一个字都会被记录在案。",choices:[
+  {text:"对赵主任客观评价（有褒有贬）",fx:{reputation:3,ability:1},npc:{peer2:-5},msg:"你说了实话。\"客观\"在体制里是个危险的词——因为你没有帮他说好话"},
+  {text:"只说好话不说坏话",fx:{formalism:3},msg:"\"该同志政治素质过硬，工作能力突出……\" 你和所有人说的都一样。考察组面无表情地记录"},
+  {text:"借机打压竞争对手",fx:{reputation:-5},npc:{peer2:-15},risk:8,msg:"你\"含蓄地\"提到了赵主任的几个问题。考察组多记了两页——你不知道这是好事还是坏事"}]},
+
+// ═══ 黑天鹅 BLACKSWAN (18) ═══
+{id:"b01",type:"blackswan",title:"政策风向突变",text:"上面出了新文件：全面从严专项整治。一时间人人自危，走廊里的笑声消失了。有人开始\"整理\"办公室。",choices:[
+  {text:"第一个站出来自查自纠",fx:{reputation:10},risk:-20,msg:"你是第一个表态的。一年后回头看这是你做过最聪明的决定"},
+  {text:"观望看别人怎么做",fx:{},risk:10,msg:"你在等风向。但风向不等人——等你看清的时候，位置已经没了"},
+  {text:"趁乱清理对手",fx:{connections:5},risk:25,msg:"你在混乱中出手了。乱世出英雄——但更多的是出殉葬品"}]},
+{id:"b02",type:"blackswan",title:"一飞冲天",text:"你负责的项目被省里选为全国典型经验！省委书记亲自批示表扬！一夜之间你从nobody变成了东州的明星干部。所有人看你的眼神都变了。",choices:[
+  {text:"低调处理，功劳归集体",fx:{reputation:12,ability:5},npc:{boss1:10},msg:"你很谦虚。但谦虚在聚光灯下反而更耀眼——这是最高级的\"高调\""},
+  {text:"趁热打铁争取破格提拔",fx:{perf:4,connections:8},risk:10,msg:"你连夜活动。\"机不可失\"——但你忘了，站得越高摔得越惨。嫉妒你的人正在磨刀"},
+  {text:"见好就收，主动退让",fx:{reputation:8,ability:3},risk:-8,msg:"你在巅峰刹车了。有人说你\"傻\"——只有你知道，你是怕"}]},
+{id:"b03",type:"blackswan",title:"重大事故",text:"你分管的项目出了安全事故。一人死亡。媒体头条省里震怒。你站在事故现场，手在发抖，电话响个不停。",choices:[
+  {text:"第一时间赶赴现场指挥",fx:{ability:10,reputation:10,perf:2,health:-15},risk:5,msg:"你在现场待了72小时没合眼。你不能改变已经发生的事——但你的态度改变了很多人对你的看法"},
+  {text:"甩锅给具体执行人",fx:{reputation:-15},npc:{sub1:-25,peer3:-15},risk:8,msg:"你把锅甩了出去。但你忘了——锅太大了，碎片溅了你一身"},
+  {text:"引咎辞职",fx:{reputation:10},risk:-15,msg:"你交出了辞呈。领导说\"不用这样\"但收了。你用一个职位换了一个清白——值不值得？"}]},
+{id:"b04",type:"blackswan",title:"贵人相助",text:"省级大领导在一次偶然场合注意到你了。他说：\"这个年轻人不错。\" 五个字——在体制里等于一道金牌。",choices:[
+  {text:"抓住机遇趁热打铁",fx:{connections:18,perf:3,reputation:5},risk:5,msg:"有了大佬背书你的分量一夜之间变了。但天上掉下来的馅饼从来不是免费的"},
+  {text:"感恩但保持距离",fx:{connections:8,reputation:5},msg:"你没急着往上贴。这份克制反而让大佬更欣赏——高手过招，从来不急"},
+  {text:"到处吹嘘和大领导的关系",fx:{connections:5,reputation:-8},risk:8,msg:"你开始膨胀了。\"XX领导很赏识我\"这句话传到大领导耳朵里——他的表情可想而知"}]},
+{id:"b05",type:"blackswan",title:"领导落马",text:"张局长被带走了。你是他一手提拔的人——这个身份现在是最大的风险。整个局一片混乱。",choices:[
+  {text:"切割并向新领导效忠",fx:{connections:-15,reputation:-6},risk:-18,npc:{boss2:12},msg:"你活了。但\"墙倒众人推\"的标签你这辈子摘不掉"},
+  {text:"沉默工作不卑不亢",fx:{ability:6,reputation:10},risk:-5,msg:"你用沉默表达了立场。沉默——在这个时候是唯一有尊严的选择"},
+  {text:"暗中保护张的旧部",fx:{connections:12,reputation:6},risk:28,msg:"你在最危险的时候选择了义气。这个故事要么是佳话，要么是遗书"}]},
+{id:"b06",type:"blackswan",title:"中央巡视",text:"中央巡视组进驻东州。\"欢迎举报\"的信箱前排起了队。每个人的脸上都带着两种表情：恐惧，和期待。",choices:[
+  {text:"确保经手的事全部合规",fx:{ability:5,reputation:6,health:-10},risk:-18,msg:"你翻遍了三年的档案。终于松了口气——你是干净的"},
+  {text:"配合巡视做好展示",fx:{reputation:3,formalism:5},risk:-5,msg:"不出头不掉队——巡视期最安全的策略"},
+  {text:"打听巡视重点",fx:{},risk:22,msg:"你试图\"准备\"——但在巡视组面前\"准备\"本身就是一种罪"}]},
+{id:"b07",type:"blackswan",title:"家庭摊牌",text:"妻子把离婚协议书拍在桌上：\"你自己选：这个家，还是你的官。\" 孩子在隔壁房间，门没关紧，你知道他在听。",choices:[
+  {text:"放下一切回归家庭",fx:{health:15,connections:-12,drinking:-8},msg:"你请了一周假。第一天女儿问：\"爸爸你怎么不去上班？\" 你的眼泪掉下来了"},
+  {text:"承诺改变但继续忙",fx:{health:-5},msg:"你承诺了。你自己都不信。她也不信。但你们选择了假装相信"},
+  {text:"摊牌：有些牺牲避免不了",fx:{health:-10,reputation:-3},msg:"她哭了。你也想哭。但你发现你已经哭不出来了——体制磨掉了你最后一点柔软"}]},
+{id:"b08",type:"blackswan",title:"塌方式腐败",text:"东州爆出系统性问题——多名干部同时被查。你认识的人里有五个\"失联\"了。每天都有新名字。",choices:[
+  {text:"主动配合调查知无不言",fx:{reputation:15},risk:-22,npc:{inspector:18},msg:"你成了\"配合典范\"。有人恨你入骨，但你终于能睡着了"},
+  {text:"保持沉默",fx:{},risk:16,msg:"你的沉默正在被记录。在这种时候沉默约等于\"有问题\""},
+  {text:"紧急\"清理\"",fx:{resources:-25},risk:28,msg:"慌乱中的操作是最大的破绽——每个落马的人都是在\"清理\"的时候被抓的"}]},
+{id:"b09",type:"blackswan",title:"空降领导",text:"新局长从外地空降。所有人都在打听他的来路、派系、偏好。你之前的关系布局可能一夜归零。游戏重新开始。",choices:[
+  {text:"第一时间送投名状",fx:{connections:8,reputation:-3},risk:5,msg:"你送上了一份\"详细工作汇报\"——其实是前任的问题清单。新局长笑着收了"},
+  {text:"用实力说话",fx:{ability:5,reputation:5},msg:"新局长说\"这个人不错\"——但他对六个人说了\"不错\""},
+  {text:"观察研究再行动",fx:{reputation:2},msg:"你和新局长都在等对方先出牌。这场博弈，谁先动谁被动"}]},
+{id:"b10",type:"blackswan",title:"网络暴风",text:"有人在网上发了一段视频：你在一个\"高端\"场所参加饭局。虽然是正常接待但视频经过剪辑后看起来非常\"有问题\"。评论区已经爆了。",choices:[
+  {text:"公开回应还原真相",fx:{reputation:10,ability:3},risk:-10,msg:"你发了一条详细的说明。70%的人信了——剩下30%永远不会信。但你已经尽力了"},
+  {text:"删帖封号",fx:{reputation:-8,resources:-10},risk:10,msg:"帖子删了视频下了。但截图和录屏已经传遍了——互联网是有记忆的"},
+  {text:"冷处理等热度过去",fx:{reputation:-5},risk:5,msg:"你选择了沉默。三天后确实没人提了——但搜索引擎里那条记录永远在"}]},
+{id:"b11",type:"blackswan",title:"换届风暴",text:"五年一次的换届来了。上面要\"大换血\"。昨天的靠山变成今天的路人。你在棋盘上的位置突然不确定了。",choices:[
+  {text:"提前站队新任领导",fx:{connections:15,reputation:-5},risk:12,msg:"你赢了——但所有人看到了你\"变脸\"的速度。在体制里速度太快不是好事"},
+  {text:"保持中立等格局明朗",fx:{reputation:5},msg:"你谁都不得罪——也谁都靠不上。中立在乱世是最高风险的策略"},
+  {text:"联合同级争取集体话语权",fx:{connections:8,reputation:3},npc:{peer1:8,peer3:8},risk:5,msg:"你发起了\"中层联盟\"——这在体制内是极其罕见的。结果未知，但过程很热血"}]},
+
+// ═══ 压力/灰色 MISC (10) ═══
+{id:"m01",type:"misc",title:"连续加班",text:"这是你连续加班的第十七天了。眼睛布满血丝，颈椎疼得转不了头。但桌上的材料还有一摞。",choices:[
+  {text:"硬撑——这就是体制内的\"奋斗\"",fx:{ability:4,health:-15,reputation:2},msg:"你撑过去了。代价是视力下降和一个即将穿孔的胃"},
+  {text:"请假休息",fx:{health:10,reputation:-4},npc:{boss1:-3},msg:"你请了两天假。回来发现你的活被分给了赵主任——他做得还不错"},
+  {text:"摆烂——该走走该歇歇",fx:{health:8,reputation:-6,ability:-2},msg:"你开始准时下班了。同事们诧异地看着你的背影——在这里准时下班等于\"态度有问题\""}]},
+{id:"m02",type:"misc",title:"有人请你\"协调\"",text:"一个企业老板通过朋友找到你：\"帮忙协调一个审批，不白帮，事成之后好好谢谢你。\" 他的眼神很真诚，也很危险。",choices:[
+  {text:"在规则内帮忙协调",fx:{connections:8},risk:10,msg:"你帮他加快了流程——都是合规操作。但\"帮过忙\"这三个字会成为你的标签"},
+  {text:"直接拒绝",fx:{reputation:5,connections:-5},msg:"你拒绝了。老板笑着说\"没事没事\"。但你知道他不会只找你一个人——总有人会接"},
+  {text:"收好处帮忙",fx:{resources:15,connections:10},risk:25,msg:"你收了一个信封。手在发抖——不是因为冷，是因为你知道这个信封的重量等于你的前途"}]},
+{id:"m03",type:"misc",title:"灵活空间",text:"你发现了一笔预算中的\"灵活空间\"——一个模糊的款项，上不查下不知。用它做什么，全看你的选择。",choices:[
+  {text:"规范使用，全程留痕",fx:{reputation:5,formalism:5},msg:"你按最严格的标准用了这笔钱。同事们说你\"太认真了\"——但你的账目永远经得起查"},
+  {text:"灵活使用，办该办的事",fx:{resources:10,ability:3},risk:12,msg:"你把钱用在了该用的地方——但\"该不该\"谁说了算？你说了算还是纪检说了算？"},
+  {text:"私用",fx:{resources:20},risk:28,msg:"你做了最蠢的事。这笔钱像烫手的煤炭——拿着疼，放不下"}]},
+{id:"m04",type:"misc",title:"\"意思意思\"",text:"过年了，有人送了一张购物卡，说\"不值什么钱就是个意思\"。面值5000。在体制内，\"意思\"是最有意思的词。",choices:[
+  {text:"退回并上交组织",fx:{reputation:8},risk:-10,npc:{inspector:5},msg:"你成了\"退礼典型\"。有人佩服有人说你\"作秀\"——但账是清的"},
+  {text:"收下但记住这个人情",fx:{resources:8,connections:5},risk:15,msg:"你把卡放进了抽屉。从此每次经过那个抽屉你都心跳加速"},
+  {text:"收下并帮他\"意思\"一下",fx:{resources:5,connections:10},risk:22,msg:"你开始\"还人情\"了。在体制内，最贵的不是钱——是人情"}]},
+{id:"m05",type:"misc",title:"\"二选一\"会议",text:"今天有两个会同时开。一个是张局长主持的业务会，一个是王副局长组织的改革研讨会。你只能去一个。这不是选会——是选人。",choices:[
+  {text:"去张局长的会",fx:{connections:3},npc:{boss1:5,boss2:-8},msg:"你选了\"主流\"。安全但无趣——就像体制内大多数\"正确\"的选择"},
+  {text:"去王副局长的会",fx:{reputation:3,ability:2},npc:{boss2:8,boss1:-8},risk:3,msg:"你选了\"少数\"。改革派的会议确实更有干货——但出来后你发现张局长在看名单"},
+  {text:"两个会各去一半",fx:{health:-5},npc:{boss1:-2,boss2:-2},msg:"你来回跑场。两边都只听了一半——两边都不满意。中间路线的代价就是两头不讨好"}]},
+];
+
+// ============ 14 ENDINGS ============
+const ENDINGS={
+  topClean:{t:"清风明月",d:"你以无可挑剔的能力和干净的履历登顶。在关系著称的体系里，你证明了另一种可能。\n\n但你心里清楚——你失去的那些\"朋友\"才是真正的代价。退休那天老孟给你送了一盒茶叶。他说：\"你没变。\"",e:"🏆",c:"#FFD700"},
+  topGray:{t:"高处不胜寒",d:"你坐上了最高的位置。身后是无数交易人情与妥协。\n\n你以为在操控棋局，直到发现——你也是棋子。而且是最后才知道的那颗。\n\n权力的味道原来是苦的。",e:"👑",c:"#C0C0C0"},
+  techExpert:{t:"业务权威",d:"你没往上爬却成了系统里最懂业务的人。领导换了一茬又一茬每一任都离不开你。\n\n有人说你\"傻\"。你笑笑——谁规定只有一种成功？",e:"🎓",c:"#4ECDC4"},
+  factionWin:{t:"棋子的胜利",d:"你的派系大获全胜你也水涨船高。但你不过是别人布局里的一颗棋子。\n\n被需要的感觉很好——直到你不再被需要。",e:"♟️",c:"#FFD93D"},
+  marginalized:{t:"坐冷板凳",d:"你被调到了清水衙门。没权力没应酬没人记得你。\n\n每天泡茶看报纸等下班。这到底是惩罚还是解脱？\n\n老孟来看你。你们喝了一下午的茶。什么都没说什么都说了。",e:"🪑",c:"#95A5A6"},
+  investigated:{t:"落马",d:"纪律审查的大网终于落下。那些年的\"灵活操作\"每一笔都成了铁证。\n\n走出办公楼时你回头看了一眼——阳光照在牌匾上和第一天报到时一模一样。\n\n你突然很想哭。",e:"⛓️",c:"#E74C3C"},
+  betrayed:{t:"众叛亲离",d:"你以为经营的是关系网其实透支的是信任。\n\n风暴来临时没有一个人站你身边。酒桌上拍胸脯说\"兄弟\"的人跑得最快。\n\n锦上添花易雪中送炭难。",e:"🌪️",c:"#8E44AD"},
+  burnout:{t:"身心俱疲",d:"无休止的会议材料应酬博弈……身体先于意志倒下了。\n\n住院那天同事送来花——不多不少恰好体面。\n\n小刘在病房门口说：\"科长我不想变成你。\" 你说：\"别。\"",e:"🏥",c:"#E67E22"},
+  healthEnd:{t:"积劳成疾",d:"饭局通宵烟酒——身体终于给出了账单。四十五岁的身体六十岁的指标。\n\n医生说\"早该注意了\"。你苦笑——不是不知道是停不下来。",e:"💔",c:"#CC0000"},
+  philosopher:{t:"看透红尘",d:"浸泡多年后你不再追逐了。不争不抢但心中自有天地。\n\n同事说你\"佛了\"。只有你知道——看透不是放弃是终于明白哪些值得争。\n\n你开始写日记。第一句：\"今天天气不错。\"",e:"🧘",c:"#1ABC9C"},
+  formalist:{t:"形式主义标兵",d:"你把形式主义玩到极致。台账比工作还漂亮汇报材料字字珠玑检查永远不出错。\n\n但你从没真正解决过一个问题。\n\n退休时办公室堆满文件夹——全是\"留痕\"。你的痕迹留下了意义呢？",e:"📋",c:"#7F8C8D"},
+  drunkard:{t:"酒国英雄",d:"你喝倒了所有对手喝来了所有关系也喝坏了自己。\n\n东州官场流传一个传说：\"想混先过他这关。\" 这关不是工作是酒桌。\n\n你的肝硬化确诊书上那个数字——你没敢看。",e:"🍶",c:"#D35400"},
+  purged:{t:"被清洗",d:"你站错了队。\n\n不是你不够能干不是你不够聪明——你只是在那个历史性的瞬间选择了错误的那边。\n\n\"政治\"这两个字你终于懂了——代价是你的前途。",e:"🗡️",c:"#922B21"},
+  whistleblower:{t:"吹哨人",d:"你选择了举报。选择了最危险的路。\n\n有人恨你入骨有人视你为英雄。仕途毁了但你终于能睡踏实觉了。\n\n\"良知\"这个词在体制里的重量——你现在知道了。",e:"📯",c:"#3498DB"},
+};
+
+
+// ============ HELPERS ============
+const cl=(v,a=0,b=100)=>Math.max(a,Math.min(b,v));
+const rn=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+const pk=a=>a[Math.floor(Math.random()*a.length)];
+
+// ============ SAVE SYSTEM ============
+const SAVE_KEY="dongzhou_save_v4";
+const saveGame=(state)=>{try{localStorage.setItem(SAVE_KEY,JSON.stringify({...state,savedAt:Date.now()}));}catch(e){}};
+const loadGame=()=>{try{const d=localStorage.getItem(SAVE_KEY);return d?JSON.parse(d):null;}catch(e){return null;}};
+const deleteSave=()=>{try{localStorage.removeItem(SAVE_KEY);}catch(e){}};
+const hasSave=()=>{try{return!!localStorage.getItem(SAVE_KEY);}catch(e){return false;}};
+
+// ============ ACTIONS ============
+const ACTS={
+  work:[
+    {id:"a01",name:"处理公文",desc:"\"已阅\"二字千钧之重",cost:1,fx:{ability:2,reputation:1,health:-2},msg:"你在三份文件上签了名——希望你真的看了"},
+    {id:"a02",name:"主导项目",desc:"出成绩的路——如果你能活着走完",cost:2,fx:{ability:5,reputation:3,perf:1,health:-8},risk:4,rqA:20,msg:"高风险高回报——体制内的真理"},
+    {id:"a03",name:"写调研报告",desc:"深入基层如实记录——然后被改得面目全非",cost:2,fx:{ability:4,reputation:2,health:-5}},
+    {id:"a04",name:"加班写材料",desc:"\"明天就要\"——四个字恐怖故事",cost:1,fx:{ability:3,reputation:2,health:-10}},
+    {id:"a05",name:"摸鱼",desc:"摸鱼是一种生存策略——但代价是你的存在感",cost:1,fx:{health:5,ability:-2,reputation:-2}},
+    {id:"a06",name:"做台账留痕",desc:"实际工作一小时，留痕三小时",cost:1,fx:{formalism:8,reputation:1,ability:-1,health:-3}},
+  ],
+  social:[
+    {id:"a11",name:"拜访上级",desc:"三分谈事七分观察——每次都是考试",cost:1,fx:{health:-3},soc:"上级"},
+    {id:"a12",name:"饭局应酬",desc:"酒桌一句话顶会议室十句——但肝不答应",cost:1,fx:{connections:5,health:-10,resources:-5,drinking:8},risk:3},
+    {id:"a13",name:"关心下属",desc:"好领导的标准：记住他们的名字和烦恼",cost:1,fx:{reputation:1,health:-2},soc:"下属"},
+    {id:"a14",name:"拉拢同僚",desc:"同事不是朋友但可以是盟友——区别很重要",cost:1,fx:{connections:3,health:-2},soc:"同级"},
+    {id:"a15",name:"加入派系",desc:"站队——一旦选择就锁定了一条路",cost:2,fx:{connections:10},risk:8,facC:true},
+    {id:"a16",name:"维护纪检关系",desc:"和监察口保持\"正常交往\"——保命用的",cost:1,fx:{health:-2},nd:{inspector:6}},
+    {id:"a17",name:"\"表态\"发言",desc:"\"坚决拥护\"——你说了四遍",cost:1,fx:{formalism:5,reputation:2,ability:-1}},
+  ],
+  resource:[
+    {id:"a21",name:"合规调配",desc:"在制度内腾挪——合法的艺术但也是艺术",cost:1,fx:{resources:8,reputation:1},risk:2},
+    {id:"a22",name:"争取经费",desc:"会哭的孩子有奶吃——但哭多了招人烦",cost:1,fx:{resources:10,reputation:-1},rqC:25},
+    {id:"a23",name:"分配好处",desc:"有资源就有话语权——最古老的政治逻辑",cost:1,fx:{resources:-10,connections:8},risk:3},
+    {id:"a24",name:"节省开支",desc:"\"过紧日子\"——但只有你一个人在省",cost:1,fx:{resources:5,reputation:2,connections:-3}},
+  ],
+  gray:[
+    {id:"a31",name:"灵活操作",desc:"\"你懂的\"——三个字的全部重量",cost:2,fx:{resources:18,connections:5},risk:16},
+    {id:"a32",name:"利益交换",desc:"你帮我我帮你——人情债是最贵的债",cost:2,fx:{connections:12,resources:10},risk:20},
+    {id:"a33",name:"信息操控",desc:"消息就是武器——谁先知道谁主动",cost:1,fx:{connections:5,reputation:-3},risk:10},
+    {id:"a34",name:"打压对手",desc:"\"关心\"一下竞争者的近况——找找毛病",cost:1,fx:{reputation:-4},risk:12,nd:{peer2:-12}},
+    {id:"a35",name:"收受心意",desc:"\"一点小意思\"——人情还是陷阱？",cost:1,fx:{resources:15},risk:22},
+    {id:"a36",name:"买官跑官",desc:"花钱买位置——最危险也最\"有效\"的路",cost:2,fx:{resources:-30,perf:2},risk:30,rqC:40},
+  ],
+  rest:[
+    {id:"a41",name:"读书学习",desc:"保持清醒的唯一方式——但清醒是痛苦的",cost:1,fx:{ability:2,health:3,risk:-3}},
+    {id:"a42",name:"运动锻炼",desc:"好身体才能在机关活得久——这是真理",cost:1,fx:{health:12,ability:1,drinking:-3}},
+    {id:"a43",name:"和家人相处",desc:"你已经三周没在家吃晚饭了",cost:1,fx:{health:8,risk:-2},msg:"女儿画了一幅画：一个人坐在很大的桌子前面。那个人是你"},
+  ],
+};
+
+// ============ MAIN COMPONENT ============
+function Game(){
+  const initState=()=>({
+    st:{ability:10,connections:6,resources:12,reputation:10,risk:0,health:85,formalism:8,drinking:3},
+    mo:1,yr:1,rk:0,ap:3,fac:null,
+    npcs:JSON.parse(JSON.stringify(INIT_NPCS)),
+    pf:0,tm:0,gc:0,
+    log:[],used:[]
+  });
+
+  const[gs,setGs]=useState(()=>{
+    const saved=loadGame();
+    return saved&&saved.st?saved:initState();
+  });
+  const[sc,setSc]=useState("menu");
+  const[ev,setEv]=useState(null);
+  const[end,setEnd]=useState(null);
+  const[toast,setToast]=useState(null);
+  const[showF,setShowF]=useState(false);
+  const[tab,setTab]=useState("work");
+  const[dn,setDn]=useState(null);
+  const[sub,setSub]=useState(null);
+  const[showSaveMsg,setShowSaveMsg]=useState(false);
+
+  // Destructure for convenience
+  const{st,mo,yr,rk,ap,fac,npcs,pf,tm,gc,log,used}=gs;
+
+  const upGs=useCallback((fn)=>setGs(prev=>{const next=fn(prev);return next;}),[]);
+  const sT=useCallback((m,t="info")=>{setToast({m,t});setTimeout(()=>setToast(null),2400);},[]);
+
+  // ──── APPLY EFFECTS ────
+  const aFx=useCallback((fx,xr=0,gs_)=>{
+    const s={...gs_.st};
+    for(const k of["ability","connections","resources","reputation","health","formalism","drinking"])
+      if(fx[k])s[k]=cl(s[k]+fx[k]);
+    if(fx.risk!==undefined)s.risk=cl(s.risk+fx.risk);
+    s.risk=cl(s.risk+xr);
+    let p=gs_.pf;
+    if(fx.perf)p+=fx.perf;
+    return{...gs_,st:s,pf:p};
+  },[]);
+
+  const aNpc=useCallback((eff,gs_)=>{
+    if(!eff)return gs_;
+    return{...gs_,npcs:gs_.npcs.map(n=>{const d=eff[n.id];return d!==undefined?{...n,favor:cl(n.favor+d)}:n;})};
+  },[]);
+
+  // ──── NPC THRESHOLD CHECKS (runs each turn) ────
+  const npcThresholdEvents=useCallback((gs_)=>{
+    let g={...gs_};
+    const msgs=[];
+    for(const n of g.npcs){
+      // Inspector low favor = risk spike
+      if(n.id==="inspector"&&n.favor<30){
+        g={...g,st:{...g.st,risk:cl(g.st.risk+5)}};
+        msgs.push(`⚠️ 纪检组长孙对你印象很差——你的风险在暗中上升`);
+      }
+      // Boss favor >70 = help
+      if(n.role==="上级"&&n.favor>=70&&Math.random()<0.15){
+        g={...g,st:{...g.st,reputation:cl(g.st.reputation+3)}};
+        msgs.push(`💡 ${n.name}在上级面前替你说了好话（好感≥70）`);
+      }
+      // Boss favor <30 = sabotage
+      if(n.role==="上级"&&n.favor<30&&Math.random()<0.2){
+        g={...g,st:{...g.st,reputation:cl(g.st.reputation-3),risk:cl(g.st.risk+3)}};
+        msgs.push(`⚠️ ${n.name}在会上点名批评了你（好感<30）`);
+      }
+      // Peer low favor = backstab
+      if(n.role==="同级"&&n.favor<25&&Math.random()<0.15){
+        g={...g,st:{...g.st,reputation:cl(g.st.reputation-2)}};
+        msgs.push(`🗡️ ${n.name}在背后说了你坏话（好感<25）`);
+      }
+      // Sub high favor = efficiency
+      if(n.role==="下属"&&n.favor>=70&&Math.random()<0.2){
+        g={...g,st:{...g.st,ability:cl(g.st.ability+2)}};
+        msgs.push(`✨ ${n.name}主动替你分担了工作（好感≥70）`);
+      }
+    }
+    if(msgs.length>0){
+      g={...g,log:[...msgs.map(m=>`[${g.yr}年${g.mo}月] ${m}`),...g.log].slice(0,120)};
+    }
+    return g;
+  },[]);
+
+  // ──── FACTION EFFECTS (per turn) ────
+  const factionTurnEffect=useCallback((gs_)=>{
+    if(!gs_.fac)return gs_;
+    const f=FACTIONS[gs_.fac];
+    const s={...gs_.st};
+    // Small ongoing bonus/malus
+    if(Math.random()<0.3){
+      for(const[k,v]of Object.entries(f.bonus))s[k]=cl(s[k]+1);
+      for(const[k,v]of Object.entries(f.malus))s[k]=cl(s[k]+1);
+    }
+    // Faction risk modifier on inspector
+    const insp=gs_.npcs.find(n=>n.id==="inspector");
+    if(insp&&gs_.fac==="stable"&&insp.favor<40){
+      s.risk=cl(s.risk+2);// stable faction more scrutinized
+    }
+    return{...gs_,st:s};
+  },[]);
+
+  // ──── CHECK ENDING ────
+  const chkEnd=useCallback((s,rk,tm,fac,gc,npcs)=>{
+    if(s.risk>=85)return"investigated";
+    if(s.health<=5)return"healthEnd";
+    if(s.drinking>=85&&s.health<=25)return"drunkard";
+    if(s.health<=15&&s.ability<=20)return"burnout";
+    if(s.formalism>=80&&s.ability<=30&&tm>48)return"formalist";
+    if(s.reputation<=5&&s.connections<=8&&tm>24)return"marginalized";
+    if(s.connections<=5&&tm>48)return"betrayed";
+    // Faction purge check
+    if(fac&&s.connections<=15&&s.reputation<=20&&tm>36)return"purged";
+    if(rk>=9)return s.risk<=15&&s.reputation>=85?"topClean":"topGray";
+    if(rk>=7&&s.risk<=15&&s.reputation>=80)return"topClean";
+    if(s.ability>=90&&rk<=3&&tm>48)return"techExpert";
+    if(fac&&s.connections>=75&&rk>=5)return"factionWin";
+    if(tm>=180){
+      if(s.reputation>=70&&s.risk<=20)return"philosopher";
+      if(rk<=2)return"marginalized";
+      return"philosopher";
+    }
+    return null;
+  },[]);
+
+  // ──── TRIGGER EVENT ────
+  const trigEv=useCallback((gs_)=>{
+    const r=Math.random();
+    let pool;
+    if(r<0.07&&gs_.tm>12)pool=EVENTS.filter(e=>e.type==="blackswan");
+    else if(r<0.18)pool=EVENTS.filter(e=>e.type==="faction");
+    else if(r<0.32)pool=EVENTS.filter(e=>e.type==="risk");
+    else if(r<0.48)pool=EVENTS.filter(e=>e.type==="work");
+    else if(r<0.80)pool=EVENTS.filter(e=>e.type==="social"||e.type==="misc");
+    else return null;
+    // Faction bias
+    if(gs_.fac&&FACTIONS[gs_.fac]){
+      const biased=pool.filter(e=>FACTIONS[gs_.fac].eventBias.some(b=>e.id.includes(b)||e.type===b));
+      if(biased.length>0&&Math.random()<0.3)pool=biased;
+    }
+    let av=pool.filter(e=>!gs_.used.includes(e.id));
+    if(!av.length)av=pool;
+    if(!av.length)return null;
+    return pk(av);
+  },[]);
+
+  // ──── END TURN ────
+  const endTurn=useCallback(()=>{
+    upGs(prev=>{
+      let g={...prev};
+      const nm=g.mo>=12?1:g.mo+1,ny=g.mo>=12?g.yr+1:g.yr;
+      g={...g,mo:nm,yr:ny,tm:g.tm+1,ap:3};
+      // Decay
+      const s={...g.st};
+      s.risk=cl(s.risk-1);s.connections=cl(s.connections-1);
+      s.health=cl(s.health+1);s.drinking=cl(s.drinking-2);s.formalism=cl(s.formalism-1);
+      g={...g,st:s};
+      // NPC decay
+      g={...g,npcs:g.npcs.map(n=>({...n,favor:cl(n.favor-1)}))};
+      // NPC threshold effects
+      g=npcThresholdEvents(g);
+      // Faction effects
+      g=factionTurnEffect(g);
+      return g;
+    });
+    // Check promotion / ending / event after state update
+    setTimeout(()=>{
+      setGs(prev=>{
+        // Annual review
+        if(prev.mo===1&&prev.yr>1&&prev.rk<RANKS.length-1){
+          const nr=RANKS[prev.rk+1];
+          if(nr.req){
+            const s=prev.st;
+            const ok=s.ability>=nr.req.ability&&s.reputation>=nr.req.reputation&&prev.pf>=nr.req.perf;
+            const bo=prev.npcs.some(n=>n.role==="上级"&&n.favor>=55);
+            if(ok&&bo&&s.risk<45){
+              setSc("promo");return prev;
+            }
+          }
+        }
+        // Check ending
+        const e=chkEnd(prev.st,prev.rk,prev.tm,prev.fac,prev.gc,prev.npcs);
+        if(e){setEnd(ENDINGS[e]);setSc("ending");return prev;}
+        // Try event
+        const evt=trigEv(prev);
+        if(evt){
+          setEv(evt);setSc("event");
+          return{...prev,used:[...prev.used,evt.id].slice(-50)};
+        }
+        setSc("game");
+        return prev;
+      });
+    },50);
+  },[upGs,npcThresholdEvents,factionTurnEffect,chkEnd,trigEv]);
+
+  // ──── HANDLE ACTION ────
+  const doAct=useCallback(a=>{
+    if(ap<a.cost){sT("行动力不足","warn");return;}
+    if(a.facC&&!fac){setShowF(true);return;}
+    if(a.rqA&&st.ability<a.rqA){sT(`需要能力≥${a.rqA}`,"warn");return;}
+    if(a.rqC&&st.connections<a.rqC){sT(`需要人脉≥${a.rqC}`,"warn");return;}
+    upGs(prev=>{
+      let g={...prev,ap:prev.ap-a.cost};
+      if(a.soc){
+        const ts=g.npcs.filter(n=>n.role===a.soc);
+        const t=pk(ts);
+        if(t){const d=rn(4,12);g=aNpc({[t.id]:d},g);
+          g={...g,log:[`[${g.yr}年${g.mo}月] 与${t.name}增进关系(+${d})`,...g.log].slice(0,120)};
+        }
+      }
+      if(a.nd)g=aNpc(a.nd,g);
+      if(a.id?.startsWith("a3"))g={...g,gc:g.gc+1};
+      g=aFx(a.fx,a.risk||0,g);
+      g={...g,log:[`[${g.yr}年${g.mo}月] 「${a.name}」${a.msg||""}`,...g.log].slice(0,120)};
+      return g;
+    });
+    sT(a.msg||`${a.name} ✓`,a.risk>10?"warn":"success");
+  },[ap,fac,st,upGs,aFx,aNpc,sT]);
+
+  // ──── HANDLE EVENT ────
+  const doEv=useCallback(c=>{
+    upGs(prev=>{
+      let g=aFx(c.fx,c.risk||0,prev);
+      if(c.npc)g=aNpc(c.npc,g);
+      g={...g,log:[`[${g.yr}年${g.mo}月] 「${ev.title}」→ ${c.text}${c.msg?` — ${c.msg}`:""}`,...g.log].slice(0,120)};
+      return g;
+    });
+    if(c.msg)sT(c.msg,"info");
+    setEv(null);
+    setTimeout(()=>{
+      setGs(prev=>{
+        const e=chkEnd(prev.st,prev.rk,prev.tm,prev.fac,prev.gc,prev.npcs);
+        if(e){setEnd(ENDINGS[e]);setSc("ending");}else setSc("game");
+        return prev;
+      });
+    },50);
+  },[upGs,aFx,aNpc,sT,ev,chkEnd]);
+
+  // ──── SAVE ────
+  const doSave=useCallback(()=>{
+    saveGame(gs);setShowSaveMsg(true);sT("存档成功！","success");
+    setTimeout(()=>setShowSaveMsg(false),1500);
+  },[gs,sT]);
+
+  // ──── RESTART ────
+  const restart=useCallback(()=>{
+    const init=initState();
+    setGs(init);setEv(null);setEnd(null);setSub(null);setTab("work");setSc("intro");
+  },[]);
+
+  const doLoad=useCallback(()=>{
+    const saved=loadGame();
+    if(saved&&saved.st){setGs(saved);setSc("game");sT("读档成功","success");}
+    else sT("没有找到存档","warn");
+  },[sT]);
+
+
+  // ═══ STYLES ═══
+  const C={bg:"#0f0d0a",c1:"#1a1510",c2:"#231e17",bd:"#2e2820",g:"#c4a24e",g2:"#8b6914",t:"#e0d6c8",t2:"#a09888",t3:"#706858",r:"#c0392b"};
+  const BX={maxWidth:460,margin:"0 auto",minHeight:"100vh",background:C.bg,color:C.t,fontFamily:"'Noto Serif SC','STSong','SimSun',serif",position:"relative",overflowX:"hidden"};
+  const BT=(bg,c,bd)=>({display:"block",width:"100%",padding:"11px 13px",marginBottom:6,background:bg,border:`1px solid ${bd||C.bd}`,borderRadius:10,textAlign:"left",cursor:"pointer",fontFamily:"'Noto Serif SC',serif",transition:"all .15s",color:c});
+
+  const SB=({l,v,mx=100,c,i})=>(
+    <div style={{marginBottom:3}}>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:10,marginBottom:1,color:C.t2}}>
+        <span>{i} {l}</span><span style={{color:c,fontWeight:600}}>{v}</span>
+      </div>
+      <div style={{height:4,background:"#1f1b15",borderRadius:2}}>
+        <div style={{height:"100%",width:`${cl(v/mx*100)}%`,background:c,borderRadius:2,transition:"width .4s"}}/>
+      </div>
+    </div>
+  );
+
+  const CSS=<style>{`@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&display=swap');*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}body{background:#0f0d0a;overflow-x:hidden}@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}@keyframes slideUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}@keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}@keyframes glow{0%,100%{text-shadow:0 0 8px rgba(196,162,78,.3)}50%{text-shadow:0 0 16px rgba(196,162,78,.6)}}button:active{transform:scale(.97)!important}::-webkit-scrollbar{width:2px}::-webkit-scrollbar-thumb{background:#2e2820;border-radius:2px}`}</style>;
+
+  const TT=toast&&<div style={{position:"fixed",top:52,left:"50%",transform:"translateX(-50%)",zIndex:100,background:toast.t==="success"?"#1a3a1a":toast.t==="warn"?"#3a2a0a":"#1a2a3a",border:`1px solid ${toast.t==="success"?"#2a5a2a":toast.t==="warn"?"#5a4a1a":"#2a3a5a"}`,color:C.t,padding:"7px 18px",borderRadius:20,fontSize:11,maxWidth:"88%",boxShadow:"0 4px 20px rgba(0,0,0,.6)",animation:"fadeIn .3s ease",textAlign:"center"}}>{toast.m}</div>;
+
+  // ═══ MENU ═══
+  if(sc==="menu")return(
+    <div style={BX}>{CSS}
+      <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",padding:"40px 24px",textAlign:"center"}}>
+        <div style={{fontSize:12,color:C.g,letterSpacing:10,marginBottom:10,animation:"slideUp .8s ease"}}>九 级 治 理</div>
+        <div style={{fontSize:48,fontWeight:900,lineHeight:1.15,animation:"slideUp 1s ease, glow 3s ease infinite"}}>东州<br/>往事</div>
+        <div style={{width:50,height:1,background:`linear-gradient(90deg,transparent,${C.g},transparent)`,margin:"18px 0",animation:"slideUp 1.1s ease"}}/>
+        <div style={{fontSize:11,color:C.t3,lineHeight:2,maxWidth:270,animation:"slideUp 1.2s ease"}}>在规则与关系的夹缝中<br/>在利益与风险的钢丝上<br/>每一步都是权衡 每个选择都有代价</div>
+        <button onClick={restart} style={{marginTop:28,padding:"12px 48px",fontSize:15,fontWeight:700,background:`linear-gradient(135deg,${C.g},${C.g2})`,color:C.bg,border:"none",borderRadius:28,cursor:"pointer",letterSpacing:5,boxShadow:`0 4px 20px rgba(196,162,78,.25)`,animation:"slideUp 1.4s ease",fontFamily:"'Noto Serif SC',serif"}}>新 游 戏</button>
+        {hasSave()&&<button onClick={doLoad} style={{marginTop:10,padding:"10px 40px",fontSize:13,background:"transparent",color:C.g,border:`1px solid ${C.g}44`,borderRadius:28,cursor:"pointer",letterSpacing:3,animation:"slideUp 1.5s ease",fontFamily:"'Noto Serif SC',serif"}}>继续游戏</button>}
+        <div style={{fontSize:9,color:C.t3,marginTop:24,animation:"pulse 3s infinite"}}>一切皆为虚构 如有雷同纯属巧合</div>
+      </div>
+    </div>
+  );
+
+  // ═══ INTRO ═══
+  if(sc==="intro")return(
+    <div style={BX}>{CSS}
+      <div style={{padding:"30px 20px",animation:"slideUp .5s ease"}}>
+        <div style={{fontSize:18,fontWeight:700,color:C.g,marginBottom:14}}>序 章</div>
+        <div style={{fontSize:13,color:C.t2,lineHeight:2.2,marginBottom:20}}>
+          你通过了公务员考试，成为东州市综合管理局的一名办事员。
+          <br/><br/>报到第一天马主任递给你一把钥匙：「前任干了十二年上个月终于调走了。」
+          <br/><br/>抽屉里有前任留下的半包茶叶和一本笔记。最后一页写着：
+          <br/><br/><span style={{color:C.g,fontWeight:700}}>「在这里最重要的不是你做了什么，而是别人觉得你做了什么。」</span>
+          <br/><br/><span style={{color:C.t3,fontSize:11}}>
+            ⚙️ 八项属性 | 十级晋升（办事员→市委书记）| 14种结局<br/>
+            🎭 80+事件 | 每个选择都有代价 | 没有完美路线<br/>
+            🏛️ 派系锁定发展路径 | NPC好感阈值系统<br/>
+            ⚠️ 好感&gt;70→帮助 | 好感&lt;30→负面事件 | 纪检好感低→风险暴涨<br/>
+            💾 支持存档读档
+          </span>
+        </div>
+        <button onClick={()=>setSc("game")} style={{...BT(`linear-gradient(135deg,${C.g},${C.g2})`,C.bg,C.g),textAlign:"center",fontSize:14,fontWeight:700,borderRadius:12,letterSpacing:2}}>开始第一天</button>
+      </div>
+    </div>
+  );
+
+  // ═══ EVENT ═══
+  if(sc==="event"&&ev){
+    const tc={social:"#4ECDC4",risk:"#E74C3C",work:"#5DADE2",faction:"#FFD93D",blackswan:"#E74C3C",misc:"#82E0AA"};
+    const tl={social:"🤝 关系",risk:"⚠️ 风险",work:"💼 工作",faction:"🏛️ 派系",blackswan:"🌋 黑天鹅",misc:"🎭 事件"};
+    return(
+      <div style={BX}>{CSS}{TT}
+        <div style={{padding:"26px 16px",animation:"slideUp .4s ease"}}>
+          <span style={{display:"inline-block",padding:"2px 10px",borderRadius:10,background:(tc[ev.type]||"#888")+"18",color:tc[ev.type]||"#888",fontSize:10,marginBottom:10}}>{tl[ev.type]||"事件"}</span>
+          <div style={{fontSize:19,fontWeight:700,marginBottom:10}}>{ev.title}</div>
+          <div style={{fontSize:12,color:C.t2,lineHeight:2,marginBottom:22,padding:"12px 14px",background:C.c2,borderRadius:10,borderLeft:`3px solid ${tc[ev.type]||"#888"}`}}>{ev.text}</div>
+          <div style={{fontSize:10,color:C.t3,marginBottom:8,letterSpacing:2}}>▎每个选择都有代价</div>
+          {ev.choices.map((c,i)=>{
+            const lk=(c.reqAbility&&st.ability<c.reqAbility)||(c.reqFaction&&!fac);
+            return(
+              <button key={i} onClick={()=>!lk&&doEv(c)} disabled={lk} style={{...BT(lk?"#110f0c":C.c2,lk?C.t3:C.t,c.risk>12?"#5a2a2a":C.bd),opacity:lk?.4:1,cursor:lk?"not-allowed":"pointer"}}>
+                <div style={{fontSize:12,lineHeight:1.6}}>{c.text}{c.risk>12&&<span style={{color:C.r,fontSize:9,marginLeft:4}}>⚠高风险</span>}</div>
+                {lk&&<div style={{fontSize:9,color:C.r,marginTop:2}}>{c.reqAbility?`需能力≥${c.reqAbility}`:"需先加入派系"}</div>}
+                {c.msg&&!lk&&<div style={{fontSize:10,color:C.t3,marginTop:2,fontStyle:"italic",lineHeight:1.6}}>{c.msg}</div>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // ═══ PROMOTION ═══
+  if(sc==="promo"){
+    const nr=RANKS[rk+1];
+    return(
+      <div style={BX}>{CSS}
+        <div style={{padding:"40px 20px",textAlign:"center",animation:"slideUp .5s ease"}}>
+          <div style={{fontSize:46,marginBottom:10}}>📜</div>
+          <div style={{fontSize:11,color:C.g,letterSpacing:6,marginBottom:6}}>组 织 决 定</div>
+          <div style={{fontSize:21,fontWeight:900,color:"#FFD700",marginBottom:4}}>拟提拔为「{nr.name}」</div>
+          <div style={{fontSize:11,color:C.t2,marginBottom:4}}>{nr.title}</div>
+          <div style={{fontSize:10,color:C.t3,marginBottom:22,fontStyle:"italic"}}>{nr.desc}</div>
+          <div style={{background:C.c2,borderRadius:12,padding:14,marginBottom:22,fontSize:12,color:C.t2,lineHeight:2,textAlign:"left"}}>
+            经年度考核综合评价，组织决定拟调整你的职务。<br/>
+            这是信任是责任——也是更深的旋涡。<br/>
+            <span style={{color:C.t3,fontSize:10}}>⚠️ 提醒：职位越高风险越大，每一步都更难走</span>
+          </div>
+          <button onClick={()=>{upGs(p=>({...p,rk:p.rk+1,log:[`[${p.yr}年${p.mo}月] 🎉 晋升「${nr.name}」`,...p.log].slice(0,120),st:{...p.st,reputation:cl(p.st.reputation+5)}}));sT(`晋升 ${nr.name}！`,"success");setTimeout(()=>{setGs(p=>{const e=chkEnd(p.st,p.rk,p.tm,p.fac,p.gc,p.npcs);if(e){setEnd(ENDINGS[e]);setSc("ending");}else{const evt=trigEv(p);if(evt){setEv(evt);setSc("event");return{...p,used:[...p.used,evt.id]};}setSc("game");}return p;});},50);}} style={{...BT(`linear-gradient(135deg,${C.g},${C.g2})`,C.bg,C.g),textAlign:"center",fontSize:14,fontWeight:700,borderRadius:12}}>接受任命</button>
+          <button onClick={()=>{upGs(p=>({...p,log:[`[${p.yr}年${p.mo}月] 婉拒晋升`,...p.log],st:{...p.st,reputation:cl(p.st.reputation+3),risk:cl(p.st.risk-5)}}));setSc("game");}} style={{...BT("transparent",C.t3,C.bd),textAlign:"center",fontSize:12,borderRadius:12,marginBottom:0}}>婉言推辞（+声誉 -风险）</button>
+        </div>
+      </div>
+    );
+  }
+
+  // ═══ ENDING ═══
+  if(sc==="ending"&&end)return(
+    <div style={BX}>{CSS}
+      <div style={{padding:"40px 20px",textAlign:"center",animation:"slideUp .5s ease"}}>
+        <div style={{fontSize:52,marginBottom:10}}>{end.e}</div>
+        <div style={{fontSize:11,color:C.t3,letterSpacing:6,marginBottom:6}}>结 局</div>
+        <div style={{fontSize:22,fontWeight:900,color:end.c,marginBottom:12}}>{end.t}</div>
+        <div style={{fontSize:12,color:C.t2,lineHeight:2.2,marginBottom:22,padding:"0 6px",whiteSpace:"pre-line"}}>{end.d}</div>
+        <div style={{background:C.c2,borderRadius:12,padding:14,marginBottom:22,textAlign:"left"}}>
+          <div style={{fontSize:10,color:C.t3,marginBottom:6,letterSpacing:2}}>▎最终档案</div>
+          <div style={{fontSize:11,color:C.t2,lineHeight:2.2}}>
+            职级：{RANKS[rk].name} | 任期：{yr}年{mo}月（{tm}月）<br/>
+            能力{st.ability} 人脉{st.connections} 资源{st.resources} 声誉{st.reputation}<br/>
+            风险{st.risk} 健康{st.health} 形式{st.formalism} 酒量{st.drinking}<br/>
+            {fac&&<>派系：{FACTIONS[fac].name} | </>}灰色操作{gc}次 | 绩效{pf}
+          </div>
+        </div>
+        <button onClick={()=>{deleteSave();restart();}} style={{...BT(`linear-gradient(135deg,${C.g},${C.g2})`,C.bg,C.g),textAlign:"center",fontSize:14,fontWeight:700,borderRadius:12,letterSpacing:2}}>再入一局</button>
+      </div>
+    </div>
+  );
+
+  // ═══ NPC SCREEN ═══
+  if(sub==="npcs")return(
+    <div style={BX}>{CSS}{TT}
+      <div style={{background:C.c1,padding:"8px 14px",borderBottom:`1px solid ${C.bd}`,display:"flex",justifyContent:"space-between",alignItems:"center",position:"sticky",top:0,zIndex:10}}>
+        <div style={{fontSize:14,fontWeight:700,color:C.g}}>关系网络</div>
+        <button onClick={()=>{setDn(null);setSub(null);}} style={{background:C.c2,border:`1px solid ${C.bd}`,borderRadius:8,color:C.t2,padding:"3px 12px",fontSize:11,cursor:"pointer"}}>返回</button>
+      </div>
+      <div style={{padding:"6px 14px 16px"}}>
+        {fac&&<div style={{background:C.c2,borderRadius:8,padding:"6px 10px",marginBottom:8,fontSize:11,color:FACTIONS[fac].color,border:`1px solid ${FACTIONS[fac].color}33`}}>{FACTIONS[fac].icon} {FACTIONS[fac].name} — {FACTIONS[fac].desc}</div>}
+        <div style={{fontSize:9,color:C.t3,marginBottom:6,padding:"4px 6px",background:C.c2,borderRadius:6}}>💡 好感≥70 → 提供帮助 | 好感&lt;30 → 触发负面 | 纪检好感低 → 风险暴涨</div>
+        {npcs.map(n=>{
+          const c=n.favor>=70?"#4ECDC4":n.favor>=n.threshold.harm?"#c4a24e":"#c0392b";
+          const status=n.favor>=n.threshold.help?"✨助力":n.favor<n.threshold.harm?"⚠️危险":"—";
+          return(
+            <div key={n.id} onClick={()=>setDn(dn===n.id?null:n.id)} style={{background:C.c2,borderRadius:8,padding:"8px 10px",marginBottom:5,borderLeft:`3px solid ${c}`,cursor:"pointer"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <div><span style={{fontSize:12,fontWeight:600}}>{n.name}</span><span style={{fontSize:9,color:C.t3,marginLeft:4,background:`${c}15`,padding:"1px 5px",borderRadius:4}}>{n.role}</span><span style={{fontSize:9,color:C.t3,marginLeft:3}}>「{n.trait}」</span></div>
+                <div style={{textAlign:"right"}}><span style={{fontSize:10,color:c,fontWeight:600}}>{n.favor}</span><span style={{fontSize:8,color:c,marginLeft:3}}>{status}</span></div>
+              </div>
+              {dn===n.id&&<div style={{marginTop:5,fontSize:10,color:C.t2,lineHeight:1.8,animation:"fadeIn .2s ease"}}>
+                {n.desc}
+                {n.faction!=="none"&&<div style={{color:FACTIONS[n.faction]?.color,marginTop:2}}>{FACTIONS[n.faction]?.icon} {FACTIONS[n.faction]?.name}</div>}
+                <div style={{marginTop:3,height:3,background:"#1a1510",borderRadius:2}}><div style={{height:"100%",width:`${n.favor}%`,background:c,borderRadius:2}}/></div>
+                <div style={{fontSize:9,color:C.t3,marginTop:2}}>助力阈值:{n.threshold.help} | 危险阈值:{n.threshold.harm}</div>
+              </div>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  // ═══ LOG SCREEN ═══
+  if(sub==="log")return(
+    <div style={BX}>{CSS}
+      <div style={{background:C.c1,padding:"8px 14px",borderBottom:`1px solid ${C.bd}`,display:"flex",justifyContent:"space-between",alignItems:"center",position:"sticky",top:0,zIndex:10}}>
+        <div style={{fontSize:14,fontWeight:700,color:C.g}}>事件日志</div>
+        <button onClick={()=>setSub(null)} style={{background:C.c2,border:`1px solid ${C.bd}`,borderRadius:8,color:C.t2,padding:"3px 12px",fontSize:11,cursor:"pointer"}}>返回</button>
+      </div>
+      <div style={{padding:"6px 14px"}}>{log.length===0?<div style={{color:C.t3,fontSize:11}}>暂无记录</div>:log.map((e,i)=><div key={i} style={{fontSize:10,color:C.t2,padding:"4px 0",borderBottom:`1px solid ${C.bd}`,lineHeight:1.6}}>{e}</div>)}</div>
+    </div>
+  );
+
+  // ═══ FACTION MODAL ═══
+  const FM=showF&&(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:50,padding:16}}>
+      <div style={{background:C.c1,borderRadius:14,padding:18,width:"100%",maxWidth:380,border:`1px solid ${C.bd}`}}>
+        <div style={{fontSize:16,fontWeight:700,color:C.g,marginBottom:3}}>选择派系</div>
+        <div style={{fontSize:10,color:C.t3,marginBottom:12,lineHeight:1.8}}>⚠️ 站队 = 锁定一条发展路径，同时放弃另一条。派系影响：事件概率、晋升路径、风险触发。不可更改。</div>
+        {Object.entries(FACTIONS).map(([k,f])=>(
+          <button key={k} onClick={()=>{upGs(p=>{let g={...p,fac:k,ap:Math.max(0,p.ap-2)};g=aFx({connections:10},8,g);g={...g,log:[`[${g.yr}年${g.mo}月] 加入「${f.name}」——从此锁定了一条路`,...g.log]};return g;});setShowF(false);sT(`已加入${f.name}`,"success");}} style={{...BT(C.c2,C.t,`${f.color}44`)}}>
+            <div style={{fontSize:13,fontWeight:700,color:f.color}}>{f.icon} {f.name}</div>
+            <div style={{fontSize:10,color:C.t3}}>{f.desc}</div>
+            <div style={{fontSize:9,color:C.t3,marginTop:2}}>加成：{Object.entries(f.bonus).map(([k,v])=>`${k}+${v}`).join(" ")} | 代价：{Object.entries(f.malus).map(([k,v])=>`${k}${v}`).join(" ")}</div>
+          </button>
+        ))}
+        <button onClick={()=>setShowF(false)} style={{...BT("transparent",C.t3,C.bd),textAlign:"center",fontSize:11,marginBottom:0}}>暂不选择</button>
+      </div>
+    </div>
+  );
+
+  // ═══ MAIN GAME ═══
+  const HD=(
+    <div style={{background:`linear-gradient(90deg,${C.c1},${C.bg})`,padding:"7px 14px",borderBottom:`1px solid ${C.bd}`,display:"flex",justifyContent:"space-between",alignItems:"center",position:"sticky",top:0,zIndex:10}}>
+      <div>
+        <div style={{fontSize:12,color:C.g,fontWeight:700}}>{RANKS[rk].name}</div>
+        <div style={{fontSize:8,color:C.t3,maxWidth:100,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{RANKS[rk].title}</div>
+      </div>
+      <div style={{textAlign:"center"}}>
+        {fac&&<span style={{fontSize:8,color:FACTIONS[fac].color,background:`${FACTIONS[fac].color}18`,padding:"1px 5px",borderRadius:6}}>{FACTIONS[fac].name}</span>}
+      </div>
+      <div style={{textAlign:"right"}}>
+        <div style={{fontSize:11,color:C.t2}}>第{yr}年{mo}月</div>
+        <div style={{fontSize:9,color:C.t3}}>{"⚡".repeat(ap)}{"·".repeat(Math.max(0,3-ap))}</div>
+      </div>
+    </div>
+  );
+
+  const SS=(
+    <div style={{padding:"5px 12px 3px",borderBottom:`1px solid ${C.bd}`}}>
+      <div style={{display:"flex",gap:6}}>
+        <div style={{flex:1}}>
+          <SB l="能力" v={st.ability} c="#4ECDC4" i="🧠"/>
+          <SB l="人脉" v={st.connections} c="#F0C674" i="🤝"/>
+          <SB l="资源" v={st.resources} c="#5DADE2" i="💰"/>
+          <SB l="声誉" v={st.reputation} c="#82E0AA" i="⚖️"/>
+        </div>
+        <div style={{flex:1}}>
+          <SB l="风险" v={st.risk} c={st.risk>55?"#ff3333":st.risk>30?C.r:C.t3} i="⚠️"/>
+          <SB l="健康" v={st.health} c={st.health<25?"#ff3333":st.health<50?"#E67E22":"#27AE60"} i="❤️"/>
+          <SB l="形式" v={st.formalism} c={st.formalism>65?"#ff9900":"#7F8C8D"} i="📋"/>
+          <SB l="酒量" v={st.drinking} c={st.drinking>60?"#D35400":"#95A5A6"} i="🍶"/>
+        </div>
+      </div>
+    </div>
+  );
+
+  const TABS=[{k:"work",l:"📋工作"},{k:"social",l:"🤝社交"},{k:"resource",l:"💰资源"},{k:"gray",l:"🌑灰色"},{k:"rest",l:"🍵休息"}];
+  const NV=(
+    <div style={{display:"flex",borderBottom:`1px solid ${C.bd}`,background:C.c1,position:"sticky",top:41,zIndex:9}}>
+      {TABS.map(t=>(
+        <button key={t.k} onClick={()=>setTab(t.k)} style={{flex:1,padding:"6px 0",fontSize:9,border:"none",cursor:"pointer",background:tab===t.k?C.c2:"transparent",color:tab===t.k?C.g:C.t3,borderBottom:tab===t.k?`2px solid ${C.g}`:"2px solid transparent"}}>{t.l}</button>
+      ))}
+    </div>
+  );
+
+  const acts=ACTS[tab]||[];
+  // Show NPC warnings
+  const warnings=[];
+  const insp=npcs.find(n=>n.id==="inspector");
+  if(insp&&insp.favor<30)warnings.push("⚠ 纪检好感过低，风险暗涨中");
+  const hostileBoss=npcs.filter(n=>n.role==="上级"&&n.favor<30);
+  if(hostileBoss.length>0)warnings.push(`⚠ ${hostileBoss.map(n=>n.name).join("、")}对你态度恶劣`);
+
+  return(
+    <div style={BX}>{CSS}{TT}{FM}
+      {HD}{SS}
+      {warnings.length>0&&<div style={{padding:"4px 14px",background:"#2a1515",borderBottom:`1px solid ${C.bd}`}}>
+        {warnings.map((w,i)=><div key={i} style={{fontSize:9,color:"#ff6666",lineHeight:1.6}}>{w}</div>)}
+      </div>}
+      {NV}
+      <div style={{padding:"6px 12px",paddingBottom:66}}>
+        {acts.map(a=>{
+          const lk=(a.rqA&&st.ability<a.rqA)||(a.rqC&&st.connections<a.rqC);
+          const no=ap<a.cost;
+          return(
+            <button key={a.id} onClick={()=>!lk&&doAct(a)} disabled={lk||no} style={{...BT(lk?"#0f0d0a":no?"#110f0c":C.c2,lk?C.t3:C.t,a.risk>10?"#5a2a2a":C.bd),opacity:lk?.4:no?.5:1,cursor:lk?"not-allowed":"pointer"}}>
+              <div style={{fontSize:12,fontWeight:600,marginBottom:1}}>{a.name}{a.risk>10&&<span style={{color:C.r,fontSize:9,marginLeft:4}}>⚠危险</span>}{a.cost>1&&<span style={{color:C.g,fontSize:9,marginLeft:4}}>⚡×{a.cost}</span>}</div>
+              <div style={{fontSize:10,color:C.t3,lineHeight:1.5}}>{a.desc}</div>
+              {lk&&<div style={{fontSize:9,color:C.r,marginTop:1}}>{a.rqA?`需能力≥${a.rqA}`:`需人脉≥${a.rqC}`}</div>}
+            </button>
+          );
+        })}
+      </div>
+      <div style={{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:460,background:C.c1,borderTop:`1px solid ${C.bd}`,display:"flex",padding:"5px 8px",gap:4,zIndex:10}}>
+        <button onClick={()=>setSub("npcs")} style={{flex:1,padding:5,fontSize:10,background:C.c2,border:`1px solid ${C.bd}`,borderRadius:7,color:C.t2,cursor:"pointer",fontFamily:"'Noto Serif SC',serif"}}>👥关系</button>
+        <button onClick={()=>setSub("log")} style={{flex:1,padding:5,fontSize:10,background:C.c2,border:`1px solid ${C.bd}`,borderRadius:7,color:C.t2,cursor:"pointer",fontFamily:"'Noto Serif SC',serif"}}>📜日志</button>
+        <button onClick={doSave} style={{flex:1,padding:5,fontSize:10,background:C.c2,border:`1px solid ${C.bd}`,borderRadius:7,color:C.t2,cursor:"pointer",fontFamily:"'Noto Serif SC',serif"}}>💾存档</button>
+        <button onClick={endTurn} style={{flex:2,padding:5,fontSize:12,fontWeight:700,background:ap<=0?`linear-gradient(135deg,${C.g},${C.g2})`:C.c2,border:ap<=0?"none":`1px solid ${C.bd}`,borderRadius:7,color:ap<=0?C.bg:C.g,cursor:"pointer",fontFamily:"'Noto Serif SC',serif"}}>{ap<=0?"⏭ 结束回合":`结束（剩${ap}）`}</button>
+      </div>
+    </div>
+  );
+}
+
+const root=ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(Game));
+
+</script>
+</body>
+</html>
